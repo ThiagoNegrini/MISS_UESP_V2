@@ -34,7 +34,7 @@ async function exportExcel(){
   }
   const criteriaFor=x=>stage==='AUDICAO'?criterionKeys:(norm(x.category).includes('passista')?criterionKeys.slice(1):criterionKeys);
   const quote=value=>{let s=String(value??'');if(/^[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
-  const rows=[['Participante','Categoria','Jurado(a)','...criterionLabels]];
+  const rows=[['Participante','Categoria','Jurado(a)',...criterionLabels]];
   const sorted=[...candidates].sort((a,b)=>norm(a.category).localeCompare(norm(b.category))||norm(a.name).localeCompare(norm(b.name)));
   for(const c of sorted){
    const applicable=criteriaFor(c),entries=scoreMap[String(c.id)]||{};
