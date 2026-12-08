@@ -14,7 +14,44 @@ $('releasePresenter').addEventListener('change',async()=>{
  finally{control.disabled=false}
 });
 async function load(){const stage=$('stage').value;$('presenterPublication').style.display=stage==='CONCURSO'?'block':'none';if(stage==='CONCURSO')await loadPresenterPublication();$('status').textContent='Consultando etapa '+stage+'…';$('tie').style.display=stage==='CONCURSO'?'block':'none';try{if(stage==='AUDICAO'){const [cr,ar,sr]=await Promise.all([api('/api/candidates'),api('/api/arrivals?stage=AUDICAO'),api('/api/scores')]);const arrivals=ar.arrivals||{},scores=sr.scores||{};let rows=(cr.candidates||[]).filter(c=>arrivals[String(c.id)]&&String(arrivals[String(c.id)].status||'PRESENTE')==='PRESENTE').map(c=>{const ev=Object.values(scores[String(c.id)]||{}).filter(s=>s&&s.communication!=null&&s.samba!=null);return {...c,count:ev.length,total:ev.reduce((n,s)=>n+Number(s.communication)+Number(s.samba),0),samba:ev.reduce((n,s)=>n+Number(s.samba),0)}});rows.sort((a,b)=>norm(a.category).localeCompare(norm(b.category))||b.total-a.total||b.samba-a.samba||a.name.localeCompare(b.name));$('thead').innerHTML='<tr><th>Categoria</th><th>Candidata(o)</th><th>Avaliações completas</th><th>Total acumulado</th><th>Samba (desempate)</th><th>Status</th></tr>';$('rows').innerHTML=rows.map(x=>`<tr><td>${esc(x.category)}</td><td>${esc(x.name)}</td><td>${x.count}/5</td><td>${x.count?fmt(x.total):'—'}</td><td>${x.count?fmt(x.samba):'—'}</td><td>${x.count>=5?'Completa':x.count?'Parcial':'Aguardando notas'}</td></tr>`).join('')||'<tr><td colspan="6">Sem participantes presentes.</td></tr>';$('summary').innerHTML=`<div>Candidatos presentes <b>${rows.length}</b></div><div>Apurações completas <b>${rows.filter(x=>x.count>=5).length}</b></div><div>Parciais <b>${rows.filter(x=>x.count>0&&x.count<5).length}</b></div>`;$('explain').textContent='Audição: a pontuação soma Comunicação e Samba por avaliador com os dois critérios válidos. Classificação e notas da etapa Concurso são mantidas separadamente.';}else{const [j,roster]=await Promise.all([api('/api/contest-results'),api('/api/evaluators?stage=CONCURSO')]);const expectedEvaluators=(roster.evaluators||[]).length;let rows=j.results||[];const order=[];if($('sambaTie').checked)order.push('samba');if($('commTie').checked)order.push('communication_elegance');rows.sort((a,b)=>norm(a.category).localeCompare(norm(b.category))||Number(b.total??-1)-Number(a.total??-1)||order.reduce((d,k)=>d||(Number(b[k]??-1)-Number(a[k]??-1)),0)||a.name.localeCompare(b.name));$('thead').innerHTML='<tr><th>Categoria</th><th>Participante</th><th>Estética + Simpatia</th><th>Comunicação + Elegância</th><th>Samba no Pé</th><th>Total parcial/final</th><th>Avaliações completas</th><th>Status / título</th></tr>';$('rows').innerHTML=rows.map(x=>`<tr><td>${esc(x.category)}</td><td>${esc(x.name)}${isWinnerTitle(x.title)?' '+winnerIcon(x.category,x.title):''}</td><td>${fmt(x.aesthetics_sympathy)}</td><td>${fmt(x.communication_elegance)}</td><td>${fmt(x.samba)}</td><td><b>${fmt(x.total)}</b></td><td>${x.complete_evaluators||0}/${x.expected_evaluators??expectedEvaluators}</td><td>${esc(x.title?(x.status==='Final'?x.title:x.title+' — PROVISÓRIO'):x.status||'Aguardando notas')}</td></tr>`).join('')||'<tr><td colspan="8">Ainda não há resultados do Concurso.</td></tr>';$('summary').innerHTML=`<div>Participantes classificados da Audição <b>${rows.length}</b></div><div>Apurações completas <b>${rows.filter(x=>x.complete).length}</b></div><div>Parciais <b>${rows.filter(x=>x.complete_evaluators>0&&!x.complete).length}</b></div>`;$('explain').textContent=expectedEvaluators===0?'Concurso: nenhum avaliador cadastrado na Central. Cadastre os nomes para que a apuração possa ser finalizada. Passistas não recebem critério Estética Corporal + Simpatia.':'Concurso: classificação provisória calculada com as avaliações completas já recebidas, independentemente de haver 1 ou '+expectedEvaluators+' avaliadores cadastrados. Os títulos provisórios podem mudar conforme novas notas forem registradas; o status Final aparece quando todos os avaliadores cadastrados tiverem enviado avaliação completa. Passistas não recebem critério Estética Corporal + Simpatia.';}$('status').textContent='Atualizado às '+new Date().toLocaleTimeString('pt-BR')+'.'}catch(e){$('status').textContent='Falha ao carregar: '+e.message}}
-$('stage').addEventListener('change',load);$('refresh').addEventListener('click',load);$('report').addEventListener('click',generateReport);
+$('stage').addEventListener('change',load);$('refresh').addEventListener('click',load);$('report').addEventListener('click',generateReport);$('excelExport').addEventListener('click',exportExcel);
+
+async function exportExcel(){
+ const stage=$('stage').value;
+ $('status').textContent='Preparando planilha…';
+ try{
+  let candidates,scoreMap,evaluators,criterionKeys,criterionLabels;
+  if(stage==='AUDICAO'){
+   const [c,a,s,e]=await Promise.all([api('/api/candidates'),api('/api/arrivals?stage=AUDICAO'),api('/api/scores'),api('/api/evaluators?stage=AUDICAO')]);
+   const arrivals=a.arrivals||{};
+   candidates=(c.candidates||[]).filter(x=>arrivals[String(x.id)]&&String(arrivals[String(x.id)].status||'PRESENTE')==='PRESENTE');
+   scoreMap=s.scores||{};evaluators=e.evaluators||[];
+   criterionKeys=['communication','samba'];criterionLabels=['Comunicação','Samba no Pé'];
+  }else{
+   const [c,e]=await Promise.all([api('/api/contest-report-data'),api('/api/evaluators?stage=CONCURSO')]);
+   candidates=c.candidates||[];scoreMap=c.scores||{};evaluators=e.evaluators||[];
+   criterionKeys=['aesthetics_sympathy','communication_elegance','samba'];criterionLabels=['Estética Corporal + Simpatia','Comunicação e Elegância','Samba no Pé'];
+  }
+  const criteriaFor=x=>stage==='AUDICAO'?criterionKeys:(norm(x.category).includes('passista')?criterionKeys.slice(1):criterionKeys);
+  const quote=value=>{let s=String(value??'');if(/^[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+  const rows=[['Participante','Categoria','Jurado(a)','...criterionLabels]];
+  const sorted=[...candidates].sort((a,b)=>norm(a.category).localeCompare(norm(b.category))||norm(a.name).localeCompare(norm(b.name)));
+  for(const c of sorted){
+   const applicable=criteriaFor(c),entries=scoreMap[String(c.id)]||{};
+   const judges=evaluators.length?evaluators:[''];
+   for(const ev of judges){
+    const scores=entries[ev]||{};
+    rows.push([c.name,c.category,ev,...criterionKeys.map(k=>applicable.includes(k)&&scores[k]!=null?fmt(scores[k]):'')]);
+   }
+  }
+  const csv='\\uFEFF'+rows.map(row=>row.map(quote).join(';')).join('\\r\\n');
+  const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download='resultados-'+stage.toLowerCase()+'.csv';
+  document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+  $('status').textContent='Planilha baixada. Abra o arquivo CSV no Excel.';
+ }catch(e){$('status').textContent='Não foi possível exportar para Excel: '+e.message}
+}
 async function generateReport(){
  const reportTab=window.open('about:blank','_blank');
  if(!reportTab){$('status').textContent='Permita pop-ups para abrir o relatório em uma nova aba.';return;}
