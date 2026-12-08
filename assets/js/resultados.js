@@ -44,7 +44,7 @@ async function exportExcel(){
     rows.push([c.name,c.category,ev,...criterionKeys.map(k=>applicable.includes(k)&&scores[k]!=null?fmt(scores[k]):'')]);
    }
   }
-  const csv='\\uFEFF'+rows.map(row=>row.map(quote).join(';')).join('\\r\\n');
+  const csv=String.fromCharCode(65279)+rows.map(row=>row.map(quote).join(';')).join(String.fromCharCode(13,10));
   const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');a.href=url;a.download='resultados-'+stage.toLowerCase()+'.csv';
