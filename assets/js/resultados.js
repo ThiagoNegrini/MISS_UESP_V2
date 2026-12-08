@@ -59,33 +59,46 @@ async function generateReport(){
  const stage=$('stage').value;
  $('status').textContent='Preparando relatório detalhado…';
  try{
-  let heading, candidates, scoreMap, evaluators, criterionKeys, criterionLabels;
+  let heading,candidates,scoreMap,evaluators,criterionKeys,criterionLabels;
   if(stage==='AUDICAO'){
    const [c,a,s,e]=await Promise.all([api('/api/candidates'),api('/api/arrivals?stage=AUDICAO'),api('/api/scores'),api('/api/evaluators?stage=AUDICAO')]);
    const arrivals=a.arrivals||{};
    candidates=(c.candidates||[]).filter(x=>arrivals[String(x.id)]&&String(arrivals[String(x.id)].status||'PRESENTE')==='PRESENTE');
-   scoreMap=s.scores||{}; evaluators=e.evaluators||[];
-   criterionKeys=['communication','samba'];criterionLabels=['Comunicação','Samba no Pé'];heading='Relatório detalhado — Audição';
+   scoreMap=s.scores||{};evaluators=e.evaluators||[];
+   criterionKeys=['communication','samba'];criterionLabels=['Comunicação','Samba no Pé'];heading='Relatório — Audição';
   }else{
    const [c,e]=await Promise.all([api('/api/contest-report-data'),api('/api/evaluators?stage=CONCURSO')]);
    candidates=c.candidates||[];scoreMap=c.scores||{};evaluators=e.evaluators||[];
-   criterionKeys=['aesthetics_sympathy','communication_elegance','samba'];criterionLabels=['Estética Corporal + Simpatia','Comunicação e Elegância','Samba no Pé'];heading='Relatório detalhado — Concurso';
+   criterionKeys=['aesthetics_sympathy','communication_elegance','samba'];criterionLabels=['Estética Corporal + Simpatia','Comunicação e Elegância','Samba no Pé'];heading='Relatório — Concurso';
   }
-  const criteriaFor=x=>stage==='AUDICAO'?criterionKeys:(norm(x.category).includes('passista')?criterionKeys.slice(1):criterionKeys);
-  const escHtml=esc;
+  const applicableFor=x=>stage==='AUDICAO'?criterionKeys:(norm(x.category).includes('passista')?criterionKeys.slice(1):criterionKeys);
   const sorted=[...candidates].sort((a,b)=>norm(a.category).localeCompare(norm(b.category))||norm(a.name).localeCompare(norm(b.name)));
+  const categories=[...new Set(sorted.map(x=>x.category))].sort((a,b)=>norm(a).localeCompare(norm(b)));
+  const classification=categories.map(category=>{
+   const ranked=sorted.filter(c=>c.category===category).map(c=>{
+    const keys=applicableFor(c),entries=scoreMap[String(c.id)]||{};
+    const done=evaluators.filter(ev=>entries[ev]&&keys.every(k=>entries[ev][k]!=null));
+    const total=done.reduce((sum,ev)=>sum+keys.reduce((n,k)=>n+Number(entries[ev][k]||0),0),0);
+    const samba=done.reduce((sum,ev)=>sum+Number((entries[ev]||{}).samba||0),0);
+    return {c,total,samba,count:done.length};
+   }).filter(x=>x.count>0).sort((a,b)=>b.total-a.total||b.samba-a.samba||norm(a.c.name).localeCompare(norm(b.c.name)));
+   const rows=ranked.map((x,i)=>'<tr><td>'+(i+1)+'º</td><td>'+esc(x.c.name)+'</td><td>'+fmt(x.total)+'</td><td>'+fmt(x.samba)+'</td></tr>').join('');
+   return '<section class="category"><h3>'+esc(category)+'</h3><table><thead><tr><th>Posição</th><th>Participante</th><th>Total acumulado</th><th>Samba no Pé</th></tr></thead><tbody>'+(rows||'<tr><td colspan="4">Ainda sem notas completas</td></tr>')+'</tbody></table></section>';
+  }).join('');
   const cards=sorted.map(c=>{
-   const applicable=criteriaFor(c), entries=scoreMap[String(c.id)]||{};
+   const keys=applicableFor(c),entries=scoreMap[String(c.id)]||{};
    const rows=evaluators.map(ev=>{
-    const v=entries[ev]||{};
-    return '<tr><td>'+escHtml(ev)+'</td>'+applicable.map(k=>'<td>'+(v[k]!=null?fmt(v[k]):'—')+'</td>').join('')+'</tr>';
-   }).join('')||'<tr><td colspan="'+(applicable.length+1)+'">Nenhum jurado cadastrado.</td></tr>';
-   return '<section class="person"><h2>'+escHtml(c.name)+' <small>('+escHtml(c.category)+')</small></h2><table><thead><tr><th>Jurado(a)</th>'+applicable.map(k=>'<th>'+escHtml(criterionLabels[criterionKeys.indexOf(k)])+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></section>';
+    const v=entries[ev]||{},complete=keys.every(k=>v[k]!=null);
+    return '<tr><td>'+esc(ev)+'</td>'+keys.map(k=>'<td>'+(v[k]!=null?fmt(v[k]):'—')+'</td>').join('')+'<td>'+(complete?fmt(keys.reduce((n,k)=>n+Number(v[k]||0),0)):'—')+'</td></tr>';
+   }).join('')||'<tr><td colspan="'+(keys.length+2)+'">Nenhum jurado cadastrado</td></tr>';
+   const photo=c.photo?'<img class="photo" src="'+esc(c.photo)+'" alt="Foto de '+esc(c.name)+'">':'<div class="photo missing">Foto não cadastrada</div>';
+   return '<article class="person">'+photo+'<div class="details"><h3>'+esc(c.name)+' <small>('+esc(c.category)+')</small></h3><table><thead><tr><th>Jurado(a)</th>'+keys.map(k=>'<th>'+esc(criterionLabels[criterionKeys.indexOf(k)])+'</th>').join('')+'<th>Total individual</th></tr></thead><tbody>'+rows+'</tbody></table></div></article>';
   }).join('')||'<p>Nenhum participante.</p>';
-  const doc='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+heading+'</title><style>*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#302329;margin:0;padding:18px}header{border-bottom:4px solid #c8102e;padding:0 0 8px;margin-bottom:16px}h1{color:#c8102e;font-size:22px;margin:0}.person{break-inside:avoid;margin:12px 0;border:1px solid #e5b7be;padding:10px;border-radius:6px}h2{font-size:16px;margin:0 0 8px;color:#302329}small{font-weight:normal}table{width:100%;border-collapse:collapse;font-size:11px}th{background:#c8102e;color:white;print-color-adjust:exact}td,th{border:1px solid #d9c5c8;padding:6px;text-align:left}button{margin-top:12px;padding:8px 12px}@media print{body{padding:10mm}button{display:none}}</style></head><body><header><h1>'+heading+'</h1></header>'+cards+'<p><button onclick="window.print()">Imprimir / Salvar PDF</button></p></body></html>';
+  const doc='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+heading+'</title><style>*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#302329;margin:0;padding:18px}header{border-bottom:4px solid #c8102e;padding:0 0 10px;margin-bottom:18px}h1,h2,h3{color:#c8102e;margin:4px 0 10px}h1{font-size:23px}h2{font-size:20px}.category{break-inside:avoid;margin:12px 0 18px}.category h3{font-size:16px}table{width:100%;border-collapse:collapse;font-size:11px;margin:6px 0 14px}th{background:#c8102e;color:white;print-color-adjust:exact}td,th{border:1px solid #d9c5c8;padding:6px;text-align:left}.person{display:flex;gap:12px;align-items:flex-start;break-inside:avoid;margin:14px 0;border:1px solid #e5b7be;padding:10px;border-radius:6px}.photo{width:92px;height:112px;object-fit:cover;border:1px solid #d9c5c8;border-radius:4px;flex:0 0 92px}.photo.missing{display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;color:#766;padding:6px}.details{flex:1;min-width:0}h3{font-size:16px}small{font-weight:normal}button{margin-top:12px;padding:8px 12px}@media print{body{padding:10mm}button{display:none}}</style></head><body><header><h1>MISS UESP • CARNAVAL 2027</h1><h2>'+heading+'</h2></header><section><h2>Classificação geral por categoria</h2>'+classification+'</section><section><h2>Participantes e notas individuais</h2>'+cards+'</section><p><button onclick="window.print()">Imprimir / Salvar PDF</button></p></body></html>';
   reportTab.document.open();reportTab.document.write(doc);reportTab.document.close();
   $('status').textContent='Relatório preparado.';
  }catch(err){$('status').textContent='Não foi possível gerar relatório: '+err.message}
-}$('stage').addEventListener('change',()=>{if(!syncingStage)load()});
+}
+$('stage').addEventListener('change',()=>{if(!syncingStage)load()});
 $('sambaTie').addEventListener('change',load);$('commTie').addEventListener('change',load);
 (async()=>{await syncActiveStage(false);await load();setInterval(()=>syncActiveStage(true),3000);window.addEventListener('focus',()=>syncActiveStage(true));})();
