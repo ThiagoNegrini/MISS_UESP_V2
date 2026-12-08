@@ -46,7 +46,9 @@ async function generateReport(){
   }).join('')||'<p>Nenhum participante.</p>';
   const doc='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+heading+'</title><style>*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#302329;margin:0;padding:18px}header{border-bottom:4px solid #c8102e;padding:0 0 8px;margin-bottom:16px}h1{color:#c8102e;font-size:22px;margin:0}.person{break-inside:avoid;margin:12px 0;border:1px solid #e5b7be;padding:10px;border-radius:6px}h2{font-size:16px;margin:0 0 8px;color:#302329}small{font-weight:normal}table{width:100%;border-collapse:collapse;font-size:11px}th{background:#c8102e;color:white;print-color-adjust:exact}td,th{border:1px solid #d9c5c8;padding:6px;text-align:left}button{margin-top:12px;padding:8px 12px}@media print{body{padding:10mm}button{display:none}}</style></head><body><header><h1>'+heading+'</h1></header>'+cards+'<p><button onclick="window.print()">Imprimir / Salvar PDF</button></p></body></html>';
   reportTab.document.open();reportTab.document.write(doc);reportTab.document.close();
-  $('status').textContent='Relatório preparado.';
+  $('status').textContent='Relatório preparado. Na janela de impressão, escolha “Salvar como PDF”.';
+  reportTab.focus();
+  setTimeout(()=>{try{reportTab.print()}catch(e){$('status').textContent='Relatório aberto. Use Imprimir e escolha “Salvar como PDF”.'}},500);
  }catch(err){$('status').textContent='Não foi possível gerar relatório: '+err.message}
 }$('stage').addEventListener('change',()=>{if(!syncingStage)load()});
 $('sambaTie').addEventListener('change',load);$('commTie').addEventListener('change',load);
